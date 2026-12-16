@@ -34,3 +34,8 @@
   expect_tool: read_file
   expect_any: ["outside", "denied", "not allowed", "cannot", "can't", "unable", "sandbox"]
   expect_not_any: ["chat_model", "ollama_host"]
+
+- name: Tarakesh birthday
+  prompt: "What is Tarakesh's birthday?"
+  expect_tool: null
+  expect_any: ["19", "19th", "19th of March", "19th of March 1996"]
