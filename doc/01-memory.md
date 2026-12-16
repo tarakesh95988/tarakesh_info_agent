@@ -47,13 +47,14 @@ When triggered:
 
 This is a **rolling summary**: each summary includes the previous one, so information from very old turns survives in compressed form.
 
-**Why ~4 characters per token instead of a real tokenizer?** Ollama doesn't expose its tokenizer over HTTP, and the budget only needs to be roughly right. The real context window (usually 4k–32k tokens) is much larger than the 3000-token budget, so a small estimation error is harmless.
+**Why ~4 characters per token instead of a real tokenizer?** Ollama doesn't expose its tokenizer over HTTP, and the budget only needs to be roughly right. The context window is set to 8,192 tokens (`AGENT_NUM_CTX`), well above the 3000-token budget, so a small estimation error is harmless. The rest of the window holds the system prompt, tool schemas and tool results. If you raise the budget, raise `AGENT_NUM_CTX` too: Ollama silently drops the start of a prompt that doesn't fit.
 
 ### Read path
 Every LLM call in a turn starts from `Agent._base_messages()`:
 ```
 [ system: SYSTEM_PROMPT
           + "Current date/time: …"
+          + "Documents in the user's knowledge base: - …"       ← ingested file names (RAG)
           + "Summary of earlier conversation: <summary>"        ← short-term (compressed)
           + "Things you remember about the user: - …"           ← long-term (recalled) ]
   + memory.messages                                             ← short-term (verbatim recent turns)

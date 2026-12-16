@@ -7,7 +7,7 @@ When something goes wrong, work from the outside in: **is Ollama OK?**, then **i
 # 1. Is Ollama running and are the models installed?
 curl http://localhost:11434/api/tags
 
-# 2. Does the code work without the model? (34 tests, ~5 s)
+# 2. Does the code work without the model? (39 tests, ~10 s)
 .venv\Scripts\python -m pytest -q tests
 
 # 3. Reproduce in the terminal client (prints every tool call, plan and guardrail)
@@ -47,23 +47,26 @@ Download the current session's trace from the sidebar (**📈 Observability → 
 ```
 Filter by `turn_id` to isolate one message. Look for `"ok": false` in tool spans and for `error` spans.
 
-### 3. The terminal client (`cli.py`)
+### 3. The OpenLIT dashboard (optional)
+With `AGENT_OPENLIT_ENABLED=true` and the dashboard running, every chat and embedding call appears at <http://127.0.0.1:3000> with its latency, tokens and estimated cost. Use it to compare sessions or find slow calls; use the JSONL traces to see tools, plans and guardrails. Setup is in the [project README](../README.md#observability-with-openlit-optional).
+
+### 4. The terminal client (`cli.py`)
 It has the same agent without Streamlit. Use it to rule out UI and session-state problems. Approval prompts appear as `[y/N]`.
 
-### 4. Calling Ollama directly
+### 5. Calling Ollama directly
 Check whether the *model* is the problem, bypassing the agent:
 ```powershell
 curl http://localhost:11434/api/chat -d '{\"model\":\"qwen2.5:7b\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}'
 curl http://localhost:11434/api/embed -d '{\"model\":\"nomic-embed-text\",\"input\":[\"test\"]}'
 ```
 
-### 5. Inspecting stored memory and documents
+### 6. Inspecting stored memory and documents
 ```powershell
 .venv\Scripts\python -c "import sqlite3; c=sqlite3.connect('data/agent.db'); [print(r) for r in c.execute(\"SELECT id, collection, substr(text,1,80), metadata, length(embedding)/4 AS dims FROM vectors\")]"
 ```
 `dims` should be the same for every row (768 for `nomic-embed-text`).
 
-### 6. Isolating one component in Python
+### 7. Isolating one component in Python
 ```python
 from agent.factory import build_agent
 b = build_agent()
@@ -73,7 +76,7 @@ b.agent.registry.dispatch("calculator", {"expression": "2^10"})  # run a tool di
 b.agent.registry.schemas()                  # the exact tool schemas sent to the model
 ```
 
-### 7. Turning features off to bisect
+### 8. Turning features off to bisect
 Use the sidebar toggles (planning, reflection, auto-recall, web search). If a bug disappears when one is off, the cause is in that module. Lower `AGENT_MAX_STEPS` in `.env` to make runaway loops fail fast.
 
 ---
@@ -85,9 +88,17 @@ Use the sidebar toggles (planning, reflection, auto-recall, web search). If a bu
 |---|---|---|
 | Red sidebar banner "Can't reach Ollama" / `LLMError: Ollama unreachable … Is ollama serve running?` | Ollama not installed or not running, or the wrong host | Start the Ollama app or run `ollama serve`. Check `AGENT_OLLAMA_HOST` in `.env`. |
 | `Model 'xyz' is not installed. Run: ollama pull xyz` | Chat or embedding model not pulled | `ollama pull qwen2.5:7b` and `ollama pull nomic-embed-text` |
-| `ImportError: DLL load failed … Application Control policy has blocked this file` | Windows Smart App Control blocks an unsigned native library (this is why `pydantic` / `ollama` SDK were removed) | Don't add packages with blocked DLLs. Check with `.venv\Scripts\python -c "import <pkg>"` before depending on one. |
+| `ImportError: DLL load failed … Application Control policy has blocked this file` | Windows Smart App Control blocks an unsigned native library. `pydantic`, which the `ollama` SDK needs, includes one | Find the blocked package with `.venv\Scripts\python -c "import ollama"` (then `openlit`, `numpy`…). Try a different version of it. The app can't run if `ollama` won't import; `openlit` is optional. |
 | `Python was not found` | The `python` alias points to the Microsoft Store | Use `py` or `.venv\Scripts\python` |
-| Very slow answers / `ReadTimeout` | Running a 7B model on CPU; planning and reflection add 2–4 extra LLM calls | Use a smaller model (`qwen2.5:3b`), turn off planning or reflection, raise `AGENT_LLM_TIMEOUT` |
+| Very slow answers / `Ollama unreachable … (ReadTimeout)` | Running a 7B model on CPU; planning and reflection add 2–4 extra LLM calls | Use a smaller model (`qwen2.5:3b`), turn off planning or reflection, raise `AGENT_LLM_TIMEOUT` |
+
+### Observability (OpenLIT)
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `No OpenLIT collector at …; tracing disabled for this run` | The dashboard isn't running, or the endpoint is wrong | Run `docker compose up -d` in the `openlit` folder, check `AGENT_OTLP_ENDPOINT`, then restart the app. The agent works without it. |
+| No traces and no message | `AGENT_OPENLIT_ENABLED` is `false` (the default) | Set it to `true` in `.env` and restart |
+| `openlit is not installed` | Dependencies are out of date | `.venv\Scripts\python -m pip install -r requirements.txt` |
+| Cost is zero or missing | The model has no entry in `data/pricing.json` | Add the exact model name, including its tag |
 
 ### Agent behaviour
 | Symptom | Likely cause | Fix |
@@ -116,6 +127,8 @@ Use the sidebar toggles (planning, reflection, auto-recall, web search). If a bu
 |---|---|---|
 | "No relevant passages found (it may be empty)" | Nothing ingested: uploading alone isn't enough, you must click **Ingest** | Sidebar → Knowledge base should list the file with a chunk count |
 | PDF ingests 0 chunks | Scanned or image-only PDF, so `pypdf` extracts no text | OCR it first, or convert to text |
+| Changing the chunk size has no effect | Existing chunks keep their old size | Ingest the documents again |
+| The agent ignores earlier instructions or part of a long document | The prompt exceeds `num_ctx`, so Ollama silently dropped its start | Compare `prompt_tokens` in the `llm` spans with `AGENT_NUM_CTX`. Raise it (uses more memory) or retrieve less text. |
 | Right document, wrong passage | Chunks too big or too small, or keyword-style query | `b.rag.search(q)` to see scores. Tune `AGENT_CHUNK_SIZE` and overlap (see [02-chunking.md](02-chunking.md)). |
 | Agent answers from general knowledge instead of the documents | The model didn't call `search_documents` | Mention "my documents" or "the handbook" in the question. Strengthen the system prompt rule. |
 
@@ -153,6 +166,9 @@ Use the sidebar toggles (planning, reflection, auto-recall, web search). If a bu
 | `AGENT_MAX_STEPS` | `8` | Lower it to make loops fail fast |
 | `AGENT_LLM_TIMEOUT` | `300` | Raise it on slow CPUs |
 | `AGENT_MAX_TOOL_OUTPUT_CHARS` | `4000` | Raise it if tool results are cut off |
+| `AGENT_MAX_DOC_OUTPUT_CHARS` | `10000` | The same limit for `search_documents` |
+| `AGENT_NUM_CTX` | `8192` | Raise it if long prompts lose their start |
 | `AGENT_MEMORY_MIN_SCORE` | `0.55` | Tune recall |
 | `AGENT_SHORT_TERM_TOKEN_BUDGET` | `3000` | Lower it to test summarization quickly |
-| `AGENT_CHUNK_SIZE` / `AGENT_CHUNK_OVERLAP` | `800` / `150` | Tune RAG |
+| `AGENT_CHUNK_SIZE` / `AGENT_CHUNK_OVERLAP` | `2000` / `300` | Tune RAG (re-ingest afterwards) |
+| `AGENT_OPENLIT_ENABLED` | `false` | Send LLM calls to the OpenLIT dashboard |

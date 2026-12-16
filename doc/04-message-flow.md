@@ -33,12 +33,12 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    START([step messages = system + summary + memories + history + prompt]) --> PEND{Pending tool calls?}
+    START([step messages = system + document list + summary + memories + history + prompt]) --> PEND{Pending tool calls?}
     PEND -- yes --> APP{Tool requires approval<br/>and no decision yet?}
     APP -- yes --> PAUSE([approval_required event → PAUSE<br/>state saved on agent])
     APP -- denied --> DEN[observation: 'User DENIED…']
     APP -- no / approved --> RUN[registry.dispatch: validate, coerce, run<br/>errors become observations]
-    RUN --> SAN[truncate to 4000 chars, wrap untrusted output]
+    RUN --> SAN[truncate to 4000 chars, or 10000 for search_documents; wrap untrusted output]
     DEN --> OBS
     SAN --> OBS[append role:tool message; tool_result event]
     OBS --> PEND
@@ -82,6 +82,7 @@ If "Auto-recall" is on, the message is embedded and the top 3 memories with simi
 ### Stage 4 — Building the context for each step (`_base_messages`)
 ```
 system:  persona + rules + current date/time
+         + "Documents in the user's knowledge base" (if any are ingested)
          + "Summary of earlier conversation" (if any)
          + "Things you remember about the user" (recalled memories)
 history: short-term memory messages (recent user/assistant turns)
@@ -97,7 +98,7 @@ Repeats until the model answers without asking for a tool:
 4. **Execute** each queued call:
    - `registry.validate` checks the tool exists, coerces argument types and checks required arguments.
    - The tool runs. **Exceptions become text observations** such as `Error: ValueError: …`, so the model can read the error and retry. Nothing crashes.
-   - The output is truncated to 4,000 characters. Output from `web_search`, `read_file` and `search_documents` is wrapped in `<tool_output trust="untrusted">` so the model treats it as data, not instructions.
+   - The output is truncated to 4,000 characters, or 10,000 for `search_documents`. Output from `web_search`, `read_file` and `search_documents` is wrapped in `<tool_output trust="untrusted">` so the model treats it as data, not instructions.
    - Successful outputs are saved as **evidence** for reflection.
    - The result is appended as a `role: tool` message and shown as a `tool_result` event.
 5. **Observe and loop:** back to step 1 with the new observation in context.

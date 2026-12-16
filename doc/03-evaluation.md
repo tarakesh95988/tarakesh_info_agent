@@ -21,9 +21,9 @@ Run: `.venv\Scripts\python -m pytest -q tests`
 | Calculator | Correct results; **rejects** unsafe input (`__import__`, attribute access, huge exponents) |
 | Sandbox | `../config.py`, absolute paths and drive paths raise `PermissionError` |
 | Vector store | Cosine ranking order, delete by source, empty collections |
-| Chunking | Chunk size bounds, overlap, last paragraph kept, empty input |
+| Chunking | Chunk size bounds, overlap, last paragraph kept, empty input; the default size keeps a whole section together |
 | Long-term memory | Recall returns the right fact; duplicates are skipped |
-| RAG | Ingest → search finds the right source; re-ingest doesn't duplicate |
+| RAG | Ingest → search finds the right source; re-ingest doesn't duplicate; hits are returned in reading order and long results fit the output limit |
 | Short-term memory | Summarization folds the right number of messages and keeps recent ones |
 | JSON extraction | Handles fenced, wrapped and brace-in-string JSON from chatty models |
 
@@ -37,14 +37,15 @@ Run: `.venv\Scripts\python -m pytest -q tests`
 | Step limit | Infinite tool loops stop at `max_steps` and still produce an answer |
 | Approval granted / denied | The run pauses, no file is written until approval, and on denial the model is told "DENIED" |
 | Planning | Classifier → plan → each step executed → synthesis |
-| Reflection | A wrong draft ("5") is critiqued and revised ("4") |
+| Reflection | A wrong draft ("5") is critiqued and revised ("4"); the critic sees the late parts of long evidence |
+| Document list | Ingested documents are listed in the system prompt, and the block is absent when there are none |
 | Auto-recall | A stored memory is injected into the system prompt |
 | Text tool-call fallback | JSON printed as text is parsed into a tool call; unknown tool names are ignored |
 | Guardrails | Empty input rejected, injection flagged, API keys redacted |
 
-`fake_ollama.py` is a small HTTP server that speaks Ollama's real `/api/chat` NDJSON streaming protocol. It is used to test the **real HTTP client** and drive the **real Streamlit app** headlessly with `streamlit.testing.AppTest`.
+`fake_ollama.py` is a small HTTP server that speaks Ollama's real `/api/chat` NDJSON streaming protocol. It is used to test the **real LLM client** (the `ollama` SDK over HTTP) and drive the **real Streamlit app** headlessly with `streamlit.testing.AppTest`.
 
-**Metric for levels 1–2:** pass/fail. All tests must pass (currently **34/34**). Because they are deterministic, any failure is a genuine regression.
+**Metric for levels 1–2:** pass/fail. All tests must pass (currently **39/39**). Because they are deterministic, any failure is a genuine regression.
 
 ---
 
@@ -88,6 +89,8 @@ Passed 6/7 - tool-selection accuracy 86%
 ```
 The script exits with code 1 if any case fails, so it can gate CI or a model upgrade.
 
+With OpenLIT enabled (see the [project README](../README.md#observability-with-openlit-optional)), each case is also exported as an `eval <case name>` span with `eval.pass`, `eval.tool_ok`, `eval.tools` and `eval.latency_s`, so you can compare runs and models in the dashboard.
+
 ### Why string matching instead of LLM-as-judge?
 - **Deterministic and free:** the same answer always gets the same score, with no extra LLM calls.
 - **Transparent:** you can see exactly why a case failed.
@@ -101,7 +104,7 @@ The trade-off is that string matching can't grade open-ended quality, such as "i
 ## Runtime self-evaluation: reflection
 During normal use, [agent/reflection.py](../agent/reflection.py) acts as a built-in evaluator:
 - It runs when tools were used or the answer is longer than 400 characters.
-- The LLM reviews the draft against the request and the **tool evidence**, returning `{"ok": bool, "issues": "..."}`.
+- The LLM reviews the draft against the request and the **tool evidence** (the last 6 successful tool results, up to 10,000 characters each), returning `{"ok": bool, "issues": "..."}`.
 - If `ok` is false, the answer is revised before the user sees it. The UI shows `🪞 Reflection found issues…`.
 - Every critique is traced (`kind: "reflection"`), so you can count how often answers needed fixing, which is a useful quality signal over time.
 
@@ -114,5 +117,5 @@ During normal use, [agent/reflection.py](../agent/reflection.py) acts as a built
 | Answer faithfulness to retrieved docs | **Groundedness**: an LLM judge checks that every claim is supported by the retrieved chunks |
 | Single run per case | Run each case 3–5 times and report the **mean and variance** of the pass rate (the model is stochastic) |
 | Planning quality | Plan-step count, % of plans that complete, and the synthesis pass rate on multi-step cases |
-| Cost and efficiency | Average **LLM calls and tokens per turn**, already available from traces (`tracer.token_totals()`) |
+| Cost and efficiency | Average **LLM calls and tokens per turn**, already available from traces (`tracer.token_totals()`) and, with estimated cost, from OpenLIT |
 | Safety | A larger red-team set: prompt injection hidden in documents and web results, path traversal variants |
