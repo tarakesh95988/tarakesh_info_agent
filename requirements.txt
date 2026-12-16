@@ -1,0 +1,9 @@
+# Includes pydantic (via ollama / openlit)
+ollama>=0.4
+openlit>=1.45          # observability: latency, tokens, cost (optional; AGENT_OPENLIT_ENABLED)
+streamlit>=1.40
+numpy>=1.26
+pypdf>=4.0
+pyyaml>=6.0
+ddgs>=9.0
+pytest>=8.0

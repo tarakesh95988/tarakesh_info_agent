@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.env
+traces/
+data/agent.db
+workspace/*
+!workspace/.gitkeep
+.pytest_cache/
+# Uploaded documents may be private; only the sample is shared
+data/docs/*
+!data/docs/.gitkeep
+!data/docs/sample_company_handbook.md

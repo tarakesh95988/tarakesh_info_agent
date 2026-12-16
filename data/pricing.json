@@ -1,0 +1,10 @@
+{
+  "_comment": "Virtual USD prices per 1K tokens for local Ollama models, used by OpenLIT to estimate cost. Adjust to compare against hosted models.",
+  "chat": {
+    "qwen2.5:7b": {"promptPrice": 0.0003, "completionPrice": 0.0003}
+  },
+  "embeddings": {
+    "nomic-embed-text": 0.00002,
+    "nomic-embed-text:latest": 0.00002
+  }
+}
